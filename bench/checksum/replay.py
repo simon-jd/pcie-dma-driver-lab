@@ -25,6 +25,7 @@ def compile_model(sha, root):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--baseline", default=BASE)
     cli.add_argument("--candidate", default="HEAD")
     cli.add_argument("--cpu", type=int, required=True)
     cli.add_argument("--baseline-only", action="store_true")
@@ -37,10 +38,11 @@ def main():
                           flags=FLAGS, seed=831)), flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        arms = [compile_model(BASE, root)]
+        before = sp.check_output(["git", "rev-parse", args.baseline], text=True).strip()
+        arms = [compile_model(before, root)]
         if not args.baseline_only:
             sha = sp.check_output(["git", "rev-parse", args.candidate], text=True).strip()
-            if sha == BASE:
+            if sha == before:
                 raise ValueError("need distinct revisions")
             arms.append(compile_model(sha, root))
         expected = {}
