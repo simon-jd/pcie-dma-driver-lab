@@ -1,0 +1,44 @@
+# Standalone functional run for the slowest configuration in scripts/run_matrix.py.
+name: TCG ASan guest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tcg-iommu-asanqemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config python3-venv flex bison bc libelf-dev libssl-dev busybox-static
+
+      - name: Build QEMU 10.2.1 with ASan and UBSan
+        run: python3 scripts/build_qemu.py --flavor asan --jobs 4
+
+      - name: Build Linux 6.12.41 with KASAN and the guest client
+        run: |
+          python3 scripts/fetch_kernel.py
+          python3 scripts/build_kernel.py --variant kasan --jobs 4
+
+      - name: Run the strict IOMMU guest on TCG
+        run: |
+          python3 scripts/run_vm.py --accel tcg --iommu --qemu asan \
+            --kernel kasan --iothreads 0 --out logs/tcg-iommu-asanqemu
+
+      - name: Save guest validation results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tcg-iommu-asanqemu
+          path: logs/tcg-iommu-asanqemu/
+          if-no-files-found: error

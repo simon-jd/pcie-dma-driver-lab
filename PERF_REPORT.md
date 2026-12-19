@@ -1,10 +1,14 @@
 # QEMU DMA model checksum performance
 
-The x86-64 SSE4.2 checksum path now processes **14.48 GiB/s at 64 KiB**,
-up from 8.79 GiB/s, with a 25.3% reduction in P99. These measurements cover
-the model's CRC32C computation on a host CPU. The full DMA path also includes
-guest mapping, queueing, PCI transactions, data copies and completion delivery.
-Guest measurements and their acceptance criteria are separate below.
+Six pairs of KVM boots showed **27.4% higher median paired throughput**
+for batched 64 KiB commands at queue depth eight. Guest P99 fell from
+129.35 to 100.92 µs. The guest measures submission through completion read,
+including queueing, mapping and emulated DMA. The client validates every
+completion. These results describe one QEMU model on one host. No
+physical PCIe device was involved.
+
+On the host CPU, the same change increased isolated SSE4.2 CRC32C
+throughput from 8.79 to 14.48 GiB/s at 64 KiB and reduced P99 by 25.3%.
 
 | Revision | Commit |
 |---|---|
@@ -87,14 +91,35 @@ An independent byte-at-a-time recurrence also checks every length up to
 8 KiB, boundaries around every page through 256 KiB, 2,048 randomized
 offset/length/seed triples and the standard check vector. Both revisions
 passed this suite under ASan and UBSan. The model qtests passed 42/42 on
-each of the release and sanitized QEMU builds. The guest tests with KASAN
-on KVM and TCG each passed 37/37 cases with and without a strict IOMMU,
-including resets, bad DMA, overlap rejection and device removal. These
-[four guest configurations](results/checksum/checks.json) also passed all
-13 KUnit checks and drained command, page pin, mapping and destination-range
+each of the release and sanitized QEMU builds.
+
+## Guest validation
+
+Nine of ten
+[guest configurations](results/checksum/checks.json) passed 13/13 KUnit
+checks and 37/37 client cases each. Coverage includes KVM and TCG with
+and without a strict IOMMU, KASAN, KCSAN, sanitized QEMU on KVM and
+all four IOThread configurations. Both local attempts at TCG + ASan
+were interrupted for cooling. Neither attempt counts toward the totals.
+
+The checks include resets, bad DMA, overlap rejection and device removal.
+Every completed boot drained command, page pin, mapping and destination-range
 counts to zero. The [hosted verification](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50543828373)
 independently passed both qtest suites and the strict-IOMMU KASAN guest
 under TCG with release QEMU.
+
+The guest checks ran separately across sessions using the same matrix
+settings. The [manual TCG + ASan workflow](.github/workflows/tcg-asan.yml)
+runs only that functional check on an independent Ubuntu runner. To reproduce the matrix on Linux with access to KVM and the
+[build dependencies](README.md#build-and-test-linux-x86-64), run the following.
+
+```bash
+python3 scripts/build_qemu.py --jobs 4
+python3 scripts/fetch_kernel.py
+python3 scripts/build_kernel.py --variant kasan --jobs 4
+python3 scripts/build_kernel.py --variant kcsan --jobs 4
+python3 scripts/run_matrix.py --name checksum-validation
+```
 
 ## Guest comparison and acceptance
 
@@ -104,6 +129,8 @@ sources as the original and final host tests respectively, with an identical
 client reporting P95, P99.9, maximum and sample count after each timed window.
 Both snapshots use the same verified Linux 6.12.41 timing kernel and client
 binaries, QEMU 10.2.1, three vCPUs and the default main-loop device.
+
+### Earlier sessions with no usable pairs
 
 A [pilot pair](results/checksum/rejected.jsonl.gz) pinned the vCPUs to
 22, 23, 24 and the main loop to 25. Every one of the 160 one-second
@@ -122,26 +149,86 @@ its first boot when host temperature reached the cooling threshold. The
 incomplete boot had no finalized window records. The remaining planned boots
 were canceled. No threshold was loosened.
 
-**Zero usable KVM pairs.** Across all 479 recorded windows, 28,042,103
+Across those 479 recorded windows, 28,042,103
 completions had zero reported ID, status, length or checksum errors. This
 supports correctness under load. Timing data from the rejected windows
 cannot establish a guest performance change.
 
-The following command builds isolated snapshots and requests six pairs of
+### Independent six-pair KVM session
+
+After competing workloads finished, the same CPU assignments and
+interference limits as the follow-up run admitted 240 of
+[246 recorded windows](results/checksum/paired/windows.jsonl.gz).
+Five failed the foreign CPU limit and one failed the QEMU wait limit.
+The harness retried those windows. The [session record](results/checksum/paired/summary-boots.json)
+lists all twelve boot outcomes, binary hashes, pinning and thresholds.
+Package samples ranged from 56 to 92 °C with no increase in the host
+throttle counter. All 38,558,292 completions had individual latency
+samples and zero reported validation errors. The accepted windows
+accounted for 37,652,474 completions.
+
+Each pair ran the serial model first and the four-lane model second,
+with CPU 24 hosting the main guest worker, 8 and 10 the other vCPUs and
+25 the QEMU main loop. The VM used Q35, 2 GiB RAM, four device queues
+and no IOMMU. Each test used one queue with zero-copy requests. Each boot
+ran five accepted windows per workload, each with a 150 ms warmup, a
+one-second measurement and a drain. The guest checked ID, status, length
+and CRC. The previous sessions contribute no samples here.
+
+The table shows medians over six boots per model. Each boot contributes
+the median of its five windows. Rates are thousands of commands per
+second with sample standard deviations in parentheses. The latency columns are in µs. CPU is total QEMU thread
+time in µs per command.
+
+| Size and depth | Model | kcmd/s (SD) | P50 | P95 | P99 | P99.9 | CPU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 4 KiB × 1 | Serial | 81.077 (0.258) | 11.495 | 23.032 | 24.335 | 28.474 | 19.515 |
+| 4 KiB × 1 | Four | 82.389 (0.619) | 11.319 | 22.842 | 24.186 | 28.529 | 19.114 |
+| 4 KiB × 32 batched | Serial | 412.841 (1.332) | 66.689 | 75.881 | 78.748 | 89.084 | 3.587 |
+| 4 KiB × 32 batched | Four | 450.038 (2.533) | 60.247 | 69.501 | 72.576 | 82.487 | 3.183 |
+| 64 KiB × 1 | Serial | 40.108 (0.637) | 24.015 | 35.637 | 37.186 | 41.659 | 42.456 |
+| 64 KiB × 1 | Four | 45.577 (0.261) | 21.039 | 32.630 | 34.105 | 38.719 | 36.512 |
+| 64 KiB × 8 batched | Serial | 66.374 (1.758) | 113.584 | 124.844 | 129.350 | 143.857 | 26.461 |
+| 64 KiB × 8 batched | Four | 85.484 (2.607) | 86.941 | 97.733 | 100.922 | 117.826 | 19.849 |
+
+Calculating throughput ratios within each pair before taking the median
+gives **+1.8%, +9.0%, +13.8% and +27.4%** in table order. Every workload
+won all six throughput comparisons (exact two-sided sign test p = 0.03125
+per workload). Both 64 KiB targets cleared the pre-existing rule of five
+wins in six pairs and no workload had a new median below its baseline
+minimum. The fixed boot order leaves possible order effects.
+
+At 64 KiB depth eight the paired throughput ratios ranged from 1.231 to
+1.325. Comparing the separate medians in the table gives +28.8% throughput,
+−22.0% P99 and −25.0% CPU per command. Main-loop CPU fell from 11.369 to
+8.071 µs and vCPU time from 15.072 to 11.763 µs per command. The guest
+still pays for VM exits (0.496 to 0.489 per command) and completion
+handling. At 4 KiB depth one, P99 improved in only five pairs
+(p = 0.21875) and P99.9 rose slightly. The median of per-boot maximum
+latency estimates at 4 KiB depth 32 rose from 190 to 242 µs (four of six
+pairs, p = 0.6875).
+
+## Reproduce the guest comparison
+
+The following command builds isolated snapshots and runs six pairs of
 the full CRC plan. It requires KVM access and the build dependencies in the
-[README](README.md). The default affinity matches the follow-up run. Override
-`ALLOWED`, `VCPUS`, `MAIN_CPU` and `WATCH_CPUS` together on other hosts.
+[README](README.md). The default affinity matches the six-pair session.
+Override `ALLOWED`, `VCPUS`, `MAIN_CPU` and `WATCH_CPUS` together on other
+hosts.
 
 ```bash
 bash bench/checksum/guest.sh checksum-boots
 python3 bench/checksum/summarize.py checksum-boots/windows.jsonl
-# Summarize the archived pilot and follow-up with their original acceptance flags.
-python3 bench/checksum/summarize.py results/checksum/rejected.jsonl.gz results/checksum/guest.jsonl.gz
 ```
 
-Each boot runs five repetitions of 4 and 64 KiB requests at depth one,
-4 KiB batches at depth 32 and 64 KiB batches at depth eight. Each window
-has a 150 ms warmup, a one-second measured phase and a drain. The guest
-checks ID, status, length and CRC. The model never touches physical
-hardware. Only paired boots with accepted windows count towards a guest
-comparison.
+To audit the archived session without rebuilding QEMU, use a scratch
+directory for the generated paired comparison. The final command shows
+the earlier sessions with their original acceptance flags.
+
+```bash
+d=$(mktemp -d)
+cp results/checksum/paired/windows.jsonl.gz results/checksum/paired/summary-boots.json "$d/"
+python3 bench/checksum/summarize.py "$d/windows.jsonl.gz"
+python3 scripts/bench_compare.py "$d" --base serial --new four --config noiommu --target zc64k-qd1,zc64k-qd8-batch
+python3 bench/checksum/summarize.py results/checksum/rejected.jsonl.gz results/checksum/guest.jsonl.gz
+```

@@ -1,0 +1,162 @@
+{
+  "config": "noiommu",
+  "qemu_version": "QEMU emulator version 10.2.1",
+  "kernel_sha256": "17cb5eaebdab1a30d235fd77be44808e732af37bbbd8d2ae9b07edf9063cdbd7",
+  "bench_sha256": "73f21b8f4fe98e85cbc838400e4180259741155ceb089286c04ecae7dd9a394a",
+  "host_kernel": "7.0.0-48-generic",
+  "vcpu_cpus": [
+    24,
+    8,
+    10
+  ],
+  "main_cpu": 25,
+  "watch_cpus": [
+    8,
+    9,
+    10,
+    11,
+    24,
+    25
+  ],
+  "max_foreign_ms_per_s": 1500.0,
+  "max_qemu_wait_ms_per_s": 25.0,
+  "kvm_halt_poll_ns": 200000,
+  "governor": "powersave",
+  "nice": 0,
+  "builds": {
+    "serial": {
+      "commit": "ae9d1a71c0eaef1fd9f5c561b16881bd451ad320",
+      "qemu_sha256": "c22601b1ea06f3626cd93fb99ea775185d291930d1ebf450bfc354a9963573e9",
+      "kdc_dma_c_sha256": "eb64649003425e76caa3716b9289fa71502d944331e0df204a1a22db965c61e7"
+    },
+    "four": {
+      "commit": "56c8d976be4e968c5b62c4a66e636a0bf959a860",
+      "qemu_sha256": "aeab99d4348bb0ea1782f7476a160f46731cd6786bb69d6cf73ed8498883f829",
+      "kdc_dma_c_sha256": "3e0befb34808cc2940655ec28271e2bf47050bd8c0f71e697a0cbdd6c896787e"
+    }
+  },
+  "thermal": {
+    "samples": 329,
+    "package_min_mC": 56000,
+    "package_max_mC": 92000,
+    "throttle_counter_change": 0
+  },
+  "totals": {
+    "accepted": 240,
+    "rejected": 6,
+    "commands": 38558292,
+    "commands_in_accepted_windows": 37652474,
+    "bad": 0
+  },
+  "boots": [
+    {
+      "config": "noiommu",
+      "build": "serial",
+      "boot": 0,
+      "seconds": 26.5,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "four",
+      "boot": 1,
+      "seconds": 26.4,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "serial",
+      "boot": 2,
+      "seconds": 26.4,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "four",
+      "boot": 3,
+      "seconds": 26.4,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "serial",
+      "boot": 4,
+      "seconds": 26.5,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "four",
+      "boot": 5,
+      "seconds": 26.5,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "serial",
+      "boot": 6,
+      "seconds": 26.5,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "four",
+      "boot": 7,
+      "seconds": 26.4,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "serial",
+      "boot": 8,
+      "seconds": 26.5,
+      "windows": 20,
+      "rejected": 0,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "four",
+      "boot": 9,
+      "seconds": 28.9,
+      "windows": 22,
+      "rejected": 2,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "serial",
+      "boot": 10,
+      "seconds": 28.8,
+      "windows": 22,
+      "rejected": 2,
+      "bench_exit": "0"
+    },
+    {
+      "config": "noiommu",
+      "build": "four",
+      "boot": 11,
+      "seconds": 28.9,
+      "windows": 22,
+      "rejected": 2,
+      "bench_exit": "0"
+    }
+  ],
+  "problems": []
+}
