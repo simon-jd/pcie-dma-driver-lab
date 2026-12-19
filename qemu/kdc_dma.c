@@ -139,12 +139,98 @@ typedef struct KdcVector {
     bool irqfd; /* attached: the vector is unmasked */
 } KdcVector;
 
+/* ---- CRC32C ---- */
+
+/*
+ * QEMU's CRC32C fallback updates a byte at a time. On x86-64 we can use
+ * SSE4.2 to continue the same raw CRC. A single accumulator serializes
+ * every crc32q on the one before it. Process four independent 1 KiB
+ * slices per page, then combine them in byte order. The table is built
+ * once per device before the queues start, and read-only afterwards.
+ */
+#if defined(__x86_64__)
+#define KDC_CRC_CHUNK 1024
+
+typedef struct KdcCrcShift {
+    uint32_t nibble[8][16];
+} KdcCrcShift;
+
+__attribute__((target("sse4.2")))
+static void kdc_crc32c_init_shift(KdcCrcShift *shift)
+{
+    for (unsigned n = 0; n < 8; n++) {
+        for (unsigned v = 0; v < 16; v++) {
+            uint64_t c = v << (4 * n);
+
+            for (unsigned j = 0; j < KDC_CRC_CHUNK; j += 8) {
+                c = __builtin_ia32_crc32di(c, 0);
+            }
+            shift->nibble[n][v] = c;
+        }
+    }
+}
+
+/* Advance the raw CRC through one zero slice. XOR with a zero-seeded
+ * slice CRC to concatenate that slice, without touching its bytes again. */
+static inline uint32_t kdc_crc32c_advance(const KdcCrcShift *shift, uint32_t c)
+{
+    uint32_t result = 0;
+
+    for (unsigned i = 0; i < 8; i++) {
+        result ^= shift->nibble[i][(c >> (4 * i)) & 15];
+    }
+    return result;
+}
+
+__attribute__((target("sse4.2")))
+static inline uint64_t kdc_crc32c_word(uint64_t c, const uint8_t *p)
+{
+    uint64_t value;
+
+    memcpy(&value, p, sizeof(value));
+    return __builtin_ia32_crc32di(c, value);
+}
+
+__attribute__((target("sse4.2")))
+static uint32_t kdc_crc32c_sse42(const KdcCrcShift *shift, uint32_t crc,
+                                  const uint8_t *p, size_t len)
+{
+    uint64_t c = crc;
+
+    while (len >= 4 * KDC_CRC_CHUNK) {
+        uint64_t c1 = 0, c2 = 0, c3 = 0;
+
+        for (unsigned i = 0; i < KDC_CRC_CHUNK; i += 8) {
+            c = kdc_crc32c_word(c, p + i);
+            c1 = kdc_crc32c_word(c1, p + i + KDC_CRC_CHUNK);
+            c2 = kdc_crc32c_word(c2, p + i + 2 * KDC_CRC_CHUNK);
+            c3 = kdc_crc32c_word(c3, p + i + 3 * KDC_CRC_CHUNK);
+        }
+        c = kdc_crc32c_advance(shift, c) ^ c1;
+        c = kdc_crc32c_advance(shift, c) ^ c2;
+        c = kdc_crc32c_advance(shift, c) ^ c3;
+        p += 4 * KDC_CRC_CHUNK;
+        len -= 4 * KDC_CRC_CHUNK;
+    }
+    for (; len >= 8; p += 8, len -= 8) {
+        c = kdc_crc32c_word(c, p);
+    }
+    while (len--) {
+        c = __builtin_ia32_crc32qi((uint32_t)c, *p++);
+    }
+    return (uint32_t)c ^ 0xffffffff;
+}
+#endif
+
 struct KdcState {
     PCIDevice parent_obj;
     MemoryRegion mmio;
     uint32_t nqueues;
     bool hw_crc; /* property: SSE4.2 crc32 instruction when the host has it */
     bool use_sse42;
+#if defined(__x86_64__)
+    KdcCrcShift crc_shift;
+#endif
     bool shadow_db; /* property: offer KDC_FEAT_SHADOW_DB */
     bool ioeventfd; /* property: doorbells of shadow queues through an ioeventfd */
     char *iothreads; /* property: IOThread ids separated by ':', queue i in entry i mod n */
@@ -538,39 +624,11 @@ static void kdc_pass_end(KdcQueue *q)
     q->pass_fired = false;
 }
 
-/* ---- CRC32C ---- */
-
-/*
- * QEMU's crc32c() is a byte-at-a-time table lookup, about 1.6 ns per byte on
- * the build host: a 64 KiB command spent ~100 us in it, far more than the
- * driver and VM exits around it. With hw-crc (the default) the device uses the
- * SSE4.2 crc32 instruction instead. Both continue a raw CRC and return it
- * inverted; hw-crc=off keeps the table version for comparison.
- */
-#if defined(__x86_64__)
-__attribute__((target("sse4.2")))
-static uint32_t kdc_crc32c_sse42(uint32_t crc, const uint8_t *p, size_t len)
-{
-    uint64_t c = crc;
-
-    for (; len >= 8; p += 8, len -= 8) {
-        uint64_t v;
-
-        memcpy(&v, p, sizeof(v));
-        c = __builtin_ia32_crc32di(c, v);
-    }
-    while (len--) {
-        c = __builtin_ia32_crc32qi((uint32_t)c, *p++);
-    }
-    return (uint32_t)c ^ 0xffffffff;
-}
-#endif
-
 static uint32_t kdc_crc32c(KdcState *s, uint32_t crc, const uint8_t *p, size_t len)
 {
 #if defined(__x86_64__)
     if (s->use_sse42) {
-        return kdc_crc32c_sse42(crc, p, len);
+        return kdc_crc32c_sse42(&s->crc_shift, crc, p, len);
     }
 #endif
     return crc32c(crc, p, len);
@@ -1503,6 +1561,9 @@ static void kdc_realize(PCIDevice *pdev, Error **errp)
     pcie_cap_flr_init(pdev);
 #if defined(__x86_64__)
     s->use_sse42 = s->hw_crc && __builtin_cpu_supports("sse4.2");
+    if (s->use_sse42) {
+        kdc_crc32c_init_shift(&s->crc_shift);
+    }
 #endif
     qemu_mutex_init(&s->lock);
     if (s->threaded && !s->irqfd) {

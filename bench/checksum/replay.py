@@ -15,7 +15,7 @@ FLAGS = ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror"]
 
 def compile_model(sha, root):
     src = sp.check_output(["git", "show", f"{sha}:qemu/kdc_dma.c"], text=True)
-    block = src.split("/* ---- CRC32C ---- */", 1)[1].split("static uint32_t kdc_crc32c(KdcState", 1)[0]
+    block = src.split("/* ---- CRC32C ---- */", 1)[1].split("#endif", 1)[0] + "#endif\n"
     (root / "device.h").write_text(block)
     exe = root / sha
     sp.run(["gcc", *FLAGS, "-I", root, Path(__file__).with_suffix(".c"), "-o", exe], check=True)
