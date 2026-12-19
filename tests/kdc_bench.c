@@ -558,11 +558,13 @@ static void run_arm(const struct arm *a, unsigned rep)
 		qsort(all, nlat, sizeof(*all), cmp_u32);
 		uint32_t p50 = nlat ? all[nlat / 2] : 0, p99 = nlat ? all[nlat * 99 / 100] : 0;
 		uint32_t p10 = nlat ? all[nlat / 10] : 0, p90 = nlat ? all[nlat * 9 / 10] : 0;
+		uint32_t p95 = nlat ? all[nlat * 95 / 100] : 0, p999 = nlat ? all[nlat * 999 / 1000] : 0;
+		uint32_t max = nlat ? all[nlat - 1] : 0;
 		free(all);
 		say("RESULT arm=%s rep=%u try=%u token=%u accepted=%d cmds=%llu bad=%llu ns=%llu "
-		    "lat_p10=%u lat_p50=%u lat_p90=%u lat_p99=%u queues=0x%x",
+		    "lat_p10=%u lat_p50=%u lat_p90=%u lat_p95=%u lat_p99=%u lat_p999=%u lat_max=%u nlat=%zu queues=0x%x",
 		    a->name, rep, attempt, token_seq, accepted, (unsigned long long)done,
-		    (unsigned long long)bad, (unsigned long long)(t1 - t0), p10, p50, p90, p99, queues);
+		    (unsigned long long)bad, (unsigned long long)(t1 - t0), p10, p50, p90, p95, p99, p999, max, nlat, queues);
 		if (bad) {
 			errno = EIO;
 			die("completions with a wrong status or CRC");
