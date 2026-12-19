@@ -89,7 +89,12 @@ offset/length/seed triples and the standard check vector. Both revisions
 passed this suite under ASan and UBSan. The model qtests passed 42/42 on
 each of the release and sanitized QEMU builds. The guest tests with KASAN
 on KVM and TCG each passed 37/37 cases with and without a strict IOMMU,
-including resets, bad DMA, overlap rejection and device removal.
+including resets, bad DMA, overlap rejection and device removal. These
+[four guest configurations](results/checksum/checks.json) also passed all
+13 KUnit checks and drained command, page pin, mapping and destination-range
+counts to zero. The [hosted verification](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50543828373)
+independently passed both qtest suites and the strict-IOMMU KASAN guest
+under TCG with release QEMU.
 
 ## Guest comparison and acceptance
 
@@ -107,15 +112,31 @@ threshold (1,500 ms of foreign CPU or 25 ms of runnable QEMU wait per second).
 The median QEMU wait was 563 ms/s. Both clients exited cleanly. The pilot
 provides no usable guest throughput estimate.
 
-The following command builds isolated snapshots and runs six pairs of the
-repository's full CRC plan. It requires KVM access and the build dependencies
-in the [README](README.md). The fallback rerun moves vCPU 0 and the main
-loop to CPUs 24 and 25, with secondary vCPUs on 8 and 10. Override
+In the [follow-up run](results/checksum/guest.jsonl.gz), the main guest
+worker ran on CPU 24, the main loop on 25, and the two secondary vCPUs on
+8 and 10. The same interference limits rejected 318 of 319 complete windows
+across two pairs. Median foreign CPU was 3,311 ms/s and median runnable
+QEMU wait was 227 ms/s. The one accepted 4 KiB, depth-one candidate window
+had no accepted baseline counterpart. The third pair stopped partway through
+its first boot when host temperature reached the cooling threshold. The
+incomplete boot had no finalized window records. The remaining planned boots
+were canceled. No threshold was loosened.
+
+**Zero usable KVM pairs.** Across all 479 recorded windows, 28,042,103
+completions had zero reported ID, status, length or checksum errors. This
+supports correctness under load. Timing data from the rejected windows
+cannot establish a guest performance change.
+
+The following command builds isolated snapshots and requests six pairs of
+the full CRC plan. It requires KVM access and the build dependencies in the
+[README](README.md). The default affinity matches the follow-up run. Override
 `ALLOWED`, `VCPUS`, `MAIN_CPU` and `WATCH_CPUS` together on other hosts.
 
 ```bash
 bash bench/checksum/guest.sh checksum-boots
 python3 bench/checksum/summarize.py checksum-boots/windows.jsonl
+# Summarize the archived pilot and follow-up with their original acceptance flags.
+python3 bench/checksum/summarize.py results/checksum/rejected.jsonl.gz results/checksum/guest.jsonl.gz
 ```
 
 Each boot runs five repetitions of 4 and 64 KiB requests at depth one,
