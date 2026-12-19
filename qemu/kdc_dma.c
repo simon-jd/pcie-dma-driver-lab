@@ -200,6 +200,10 @@ static uint32_t kdc_crc32c_sse42(const KdcCrcShift *shift, uint32_t crc,
     while (len >= 4 * KDC_CRC_CHUNK) {
         uint64_t c1 = 0, c2 = 0, c3 = 0;
 
+        /* Bring the page in order before walking its four slices. */
+        for (unsigned i = 0; i < 4 * KDC_CRC_CHUNK; i += 64) {
+            __builtin_prefetch(p + i);
+        }
         for (unsigned i = 0; i < KDC_CRC_CHUNK; i += 8) {
             c = kdc_crc32c_word(c, p + i);
             c1 = kdc_crc32c_word(c1, p + i + KDC_CRC_CHUNK);
