@@ -7,6 +7,8 @@ with pinned zero-copy DMA, a bounce buffer or registered buffers, MSI-X
 completions, and a per-file contract for who owns a buffer while the device may
 still write to it.
 
+See the [x86 CRC32C performance report](PERF_REPORT.md) for the latest CPU replay, correctness checks and KVM measurement limits.
+
 Scope: the device model, the driver and their tests (cancel, reset, close,
 timeouts escalating to controller reset and FLR, hot-unplug under load, DMA
 faults with and without an IOMMU, a no-overlapping-destinations rule), a KVM
