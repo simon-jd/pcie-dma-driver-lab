@@ -1,0 +1,86 @@
+{
+  "accel": "tcg",
+  "kernel": "kasan",
+  "kernel_sha256": "188330f9ab10c71e36b5f4c8bdbf25e9e11db55d126dcd8583408229aadcc512",
+  "qemu": "asan",
+  "qemu_version": "QEMU emulator version 10.2.1",
+  "iothreads": 0,
+  "iommu": true,
+  "client_sha256": "57b74889358b4bfcb1a9f884dfa36278e190c7b7a4fc21c68df25a042d0ab4cd",
+  "returncode": 0,
+  "passed": false,
+  "seconds": 2131.4,
+  "kmemleak_driver_records": 0,
+  "host_actions": [
+    {
+      "t_seen": 1854.48,
+      "request": "KDC_HOST device_del kdc1",
+      "result": "ok",
+      "t_done": 1854.49
+    }
+  ],
+  "problems": [
+    "report: [ 1857.539796] kdc_test: FAIL removal_under_load:2467: wait_absent(BDF1, 20000) (errno=2 No such file or directory)",
+    "report: [ 2109.908804] kdc_init: KDC_GUEST_FAILURE exit=1",
+    "missing: kdc_test: KDC_TEST_PASS cases=37",
+    "missing: kdc_init: KDC_GUEST_SUCCESS"
+  ],
+  "kunit_passed": 13,
+  "client_cases_passed": [
+    "device_info",
+    "shadow_doorbell",
+    "cq_head_batching",
+    "abi_validation",
+    "data_integrity",
+    "fixed_buffers",
+    "nop_and_batch_read",
+    "queue_selection",
+    "batch_flush",
+    "coalescing",
+    "pinned_page_not_recycled",
+    "cancel_driver_owned",
+    "cancel_device_owned",
+    "cancel_race",
+    "close_with_inflight",
+    "reset_semantics",
+    "quotas",
+    "file_isolation",
+    "concurrency",
+    "shared_file",
+    "ring_overflow_all_queues",
+    "second_device",
+    "unbind_rebind",
+    "timeout_abort",
+    "timeout_reset",
+    "timeout_escalation",
+    "recovery_failure",
+    "sysfs_reset_under_load",
+    "fatal_recovery",
+    "lost_completions",
+    "bounded_close_and_reset",
+    "dma_fault",
+    "dst_overlap",
+    "adjacent_destinations",
+    "fault_injection"
+  ],
+  "resources_at_exit": {
+    "cmds": 0,
+    "pinned": 0,
+    "mapped": 0,
+    "dst_ranges": 0
+  },
+  "hosted_run": {
+    "commit": "a784c3a4a7a4e44ac2f99ccecb6095f6326134dd",
+    "url": "https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50551219196",
+    "artifact_digest": "sha256:3cd0e118e793934db78f4e5c0286034993299db6b9db6b58eada5298f30f618e"
+  },
+  "serial_excerpt": [
+    "[ 1834.260069] kdc_test:   fault_injection: 22 submit and 402 probe allocation failures, all unwound",
+    "[ 1834.270349] kdc_test: PASS fault_injection (1054569 ms)",
+    "[ 1837.420892] kdc_test: KDC_HOST device_del kdc1",
+    "[ 1857.539796] kdc_test: FAIL removal_under_load:2467: wait_absent(BDF1, 20000) (errno=2 No such file or directory)",
+    "[ 2094.319045] kdc_init: DMA_API_ERRORS 0",
+    "[ 2109.778226] kdc_init: KDC_COUNTERS cmds=0 pinned=0 mapped=0 dst_ranges=0",
+    "[ 2109.908804] kdc_init: KDC_GUEST_FAILURE exit=1"
+  ]
+}

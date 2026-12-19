@@ -104,13 +104,27 @@ were interrupted for cooling. Neither attempt counts toward the totals.
 
 The checks include resets, bad DMA, overlap rejection and device removal.
 Every completed boot drained command, page pin, mapping and destination-range
-counts to zero. The [hosted verification](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50543828373)
+counts to zero. The [hosted verification](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50551204121)
 independently passed both qtest suites and the strict-IOMMU KASAN guest
 under TCG with release QEMU.
 
-The guest checks ran separately across sessions using the same matrix
-settings. The [manual TCG + ASan workflow](.github/workflows/tcg-asan.yml)
-runs only that functional check on an independent Ubuntu runner. To reproduce the matrix on Linux with access to KVM and the
+The [independent TCG + ASan run](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50551219196)
+**failed** with a strict IOMMU. Its [guest log excerpt and artifact digest](results/checksum/hosted-tcg-asan.json)
+show 13 KUnit passes and 35 client passes. The final successful case
+unwound 22 submit and 402 probe allocation failures. QMP accepted
+`device_del kdc1`, but [the orderly removal check](tests/kdc_test.c#L2467)
+did not see PCI address `0000:02:00.0` disappear from sysfs within its
+20-second deadline. Surprise removal was never reached. Zero DMA API
+errors and zero final resource counts do not resolve the missed deadline.
+The existing evidence cannot distinguish a late removal from a stalled one.
+
+The [manual workflow](.github/workflows/tcg-asan.yml) runs that functional
+configuration on Ubuntu 24.04. Select `current` for the dispatch revision
+or `serial` for the pinned pre-change control (`ae9d1a7`). Both use the
+same guest checks, kernel, build flags and deadlines. The local guest
+checks ran separately using the same matrix settings.
+
+To reproduce the matrix on Linux with access to KVM and the
 [build dependencies](README.md#build-and-test-linux-x86-64), run the following.
 
 ```bash

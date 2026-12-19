@@ -3,6 +3,15 @@ name: TCG ASan guest
 
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: Device model under test
+        required: true
+        type: choice
+        default: current
+        options:
+          - current
+          - serial
 
 permissions:
   contents: read
@@ -14,7 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The serial snapshot uses the same guest tests, driver and build scripts.
+          ref: ${{ inputs.model == 'serial' && 'ae9d1a71c0eaef1fd9f5c561b16881bd451ad320' || github.sha }}
           persist-credentials: false
+
+      - name: Record the tested revision
+        run: git rev-parse HEAD
 
       - name: Install build dependencies
         run: |
