@@ -5,13 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: Device model under test
+        description: Current tree or frozen pre-diagnostic comparison
         required: true
         type: choice
         default: current
         options:
           - current
           - serial
+          - four
 
 permissions:
   contents: read
@@ -23,8 +24,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The serial snapshot uses the same guest tests, driver and build scripts.
-          ref: ${{ inputs.model == 'serial' && 'ae9d1a71c0eaef1fd9f5c561b16881bd451ad320' || github.sha }}
+          # Frozen snapshots use the same guest tests, driver and build scripts.
+          ref: >-
+            ${{ inputs.model == 'serial' && 'ae9d1a71c0eaef1fd9f5c561b16881bd451ad320' ||
+                inputs.model == 'four' && 'a784c3a4a7a4e44ac2f99ccecb6095f6326134dd' ||
+                github.sha }}
           persist-credentials: false
 
       - name: Record the tested revision
@@ -35,6 +39,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ninja-build pkg-config python3-venv flex bison bc libelf-dev libssl-dev busybox-static
+
+      - name: Check guest removal polling against a simulated clock
+        if: inputs.model == 'current'
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -pthread -Iinclude tests/pci_wait_test.c -o "$RUNNER_TEMP/pci-wait"
+          "$RUNNER_TEMP/pci-wait"
 
       - name: Build QEMU 10.2.1 with ASan and UBSan
         run: python3 scripts/build_qemu.py --flavor asan --jobs 4

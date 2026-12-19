@@ -430,12 +430,14 @@ static void host(const char *request)
 #define BDF0 "0000:01:00.0"
 #define BDF1 "0000:02:00.0"
 
-static bool bdf_present(const char *bdf)
+/* Return zero for a present sysfs entry, otherwise the error from stat(). */
+static int pci_path_error(const char *bdf, const char *suffix)
 {
 	char path[128];
 	struct stat st;
-	snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s", bdf);
-	return stat(path, &st) == 0;
+
+	snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s%s", bdf, suffix);
+	return stat(path, &st) == 0 ? 0 : errno;
 }
 
 /* /dev/kdcN index of the function at @bdf, or -1. */
@@ -469,9 +471,33 @@ static int wait_kdc_index(const char *bdf, int timeout_ms)
 
 static bool wait_absent(const char *bdf, int timeout_ms)
 {
-	for (long end = now_ms() + timeout_ms; now_ms() < end; sleep_ms(10))
-		if (!bdf_present(bdf))
-			return true;
+	long start = now_ms(), last_present = -1, poll;
+
+	while ((poll = now_ms()) - start < timeout_ms) {
+		int err = pci_path_error(bdf, "");
+
+		if (err == ENOENT) {
+			poll = now_ms(); /* stat itself can cross the deadline */
+			if (poll - start < timeout_ms)
+				return true;
+			break;
+		}
+		if (!err)
+			last_present = poll - start;
+		else if (err != EINTR) {
+			say("  removal bdf=%s elapsed_ms=%ld stat_errno=%d", bdf, poll - start, err);
+			errno = err;
+			return false;
+		}
+		sleep_ms(10);
+	}
+	/* The verdict is final. Sample both paths once to diagnose late teardown. */
+	int pci_err = pci_path_error(bdf, "");
+	int driver_err = pci_path_error(bdf, "/driver");
+	say("  removal bdf=%s elapsed_ms=%ld last_present_ms=%ld "
+	    "post_pci_errno=%d post_driver_errno=%d",
+	    bdf, poll - start, last_present, pci_err, driver_err);
+	errno = ETIMEDOUT;
 	return false;
 }
 

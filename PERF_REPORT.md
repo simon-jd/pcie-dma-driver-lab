@@ -112,17 +112,41 @@ The [independent TCG + ASan run](https://github.com/simon-jd/pcie-dma-driver-lab
 **failed** with a strict IOMMU. Its [guest log excerpt and artifact digest](results/checksum/hosted-tcg-asan.json)
 show 13 KUnit passes and 35 client passes. The final successful case
 unwound 22 submit and 402 probe allocation failures. QMP accepted
-`device_del kdc1`, but [the orderly removal check](tests/kdc_test.c#L2467)
+`device_del kdc1`, but [the orderly removal check](https://github.com/simon-jd/pcie-dma-driver-lab/blob/a784c3a4a7a4e44ac2f99ccecb6095f6326134dd/tests/kdc_test.c#L2467)
 did not see PCI address `0000:02:00.0` disappear from sysfs within its
 20-second deadline. Surprise removal was never reached. Zero DMA API
 errors and zero final resource counts do not resolve the missed deadline.
 The existing evidence cannot distinguish a late removal from a stalled one.
 
-The [manual workflow](.github/workflows/tcg-asan.yml) runs that functional
-configuration on Ubuntu 24.04. Select `current` for the dispatch revision
-or `serial` for the pinned pre-change control (`ae9d1a7`). Both use the
-same guest checks, kernel, build flags and deadlines. The local guest
-checks ran separately using the same matrix settings.
+The [manual workflow](.github/workflows/tcg-asan.yml) runs this
+configuration on Ubuntu 24.04. The `serial` control (`ae9d1a7`) and `four`
+candidate (`a784c3a`) freeze the same original guest checks, kernel, build
+flags and deadlines. The local guest checks also used the original client.
+Use `current` to test the dispatch revision with the diagnostics below.
+
+### Removal diagnostics added after the comparison
+
+The original polling helper interpreted every failed `stat` as a removal.
+On a timeout it printed the last value of `errno`, which can survive an
+unrelated successful call. The hosted failure occurred on the timeout
+path. A separate host regression reproduced false success on `EACCES`.
+
+The guest test now requires `ENOENT` before the same 20-second deadline.
+It retries `EINTR` at the original 10 ms polling interval and reports other
+errors directly. After a timeout it logs the elapsed time, last positive
+sample and a snapshot of the PCI function and driver paths. A late
+disappearance cannot turn a timeout into a pass. Only the test client
+changed. The model, driver and timed benchmark client are unchanged.
+
+Run the [host regression](tests/pci_wait_test.c) on Linux with GCC. A
+simulated clock covers both deadline boundaries, a system call that spans
+the deadline, stale error state, interrupted polling and lookup errors.
+
+```bash
+d=$(mktemp -d)
+gcc -O2 -Wall -Wextra -Werror -pthread -Iinclude tests/pci_wait_test.c -o "$d/pci-wait"
+"$d/pci-wait"
+```
 
 To reproduce the matrix on Linux with access to KVM and the
 [build dependencies](README.md#build-and-test-linux-x86-64), run the following.
