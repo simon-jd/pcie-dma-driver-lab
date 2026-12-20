@@ -144,6 +144,37 @@ strict-IOMMU suite with the original fail-fast behavior, 3,600-second
 guest timeout and 20-second removal deadline. Either guest failure fails
 the job. Neither result supersedes the independent failure above.
 
+The [same-runner trial](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50558051260)
+ran the serial model `ae9d1a71c0eaef1fd9f5c561b16881bd451ad320` first,
+then `a784c3a4a7a4e44ac2f99ccecb6095f6326134dd`, on an Intel Xeon
+6975P-C with Linux 7.0.0-1018-aws and GCC 13.3.0. The kernel, client
+and initramfs hashes matched across both boots.
+
+| Model | KUnit / client | Wall s | CPU s | Peak KiB | Fault injection s | Orderly removal s | Surprise removal s |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Serial | 13/13 · 37/37 | 927.56 | 1,787.11 | 1,242,356 | 459.569 | 8.057 | 2.838 |
+| Four | 13/13 · 37/37 | 921.21 | 1,715.06 | 1,242,344 | 455.523 | 8.945 | 2.894 |
+
+GNU time measured host wall time, user plus system CPU time and maximum
+resident size for the complete test command. The last three columns use
+the guest's case timers. The serial and four-lane guests each unwound
+29 submit failures, plus 401 and 402 probe failures respectively. Both
+finished with zero DMA API errors and zero outstanding resources.
+One fixed-order pair cannot estimate the probability of a removal timeout,
+identify the cause of the earlier failure or establish a speed difference.
+The KVM throughput analysis below uses a separate workload.
+
+The [archive](results/checksum/tcg-asan-pair.zip) contains both console
+logs, QEMU diagnostics, action records, timings and the original artifact
+digest. Only the checkout and temporary socket prefixes in the two JSON
+records were normalized. Recheck the outcomes locally, or launch a fresh
+pair from a checkout with Actions access.
+
+```bash
+python3 -B bench/checksum/audit_pair.py
+gh workflow run tcg-asan-pair.yml --ref main
+```
+
 The [manual workflow](.github/workflows/tcg-asan.yml) runs this
 configuration on Ubuntu 24.04. The `serial` control (`ae9d1a7`) and `four`
 candidate (`a784c3a`) freeze the same original guest checks, kernel, build
