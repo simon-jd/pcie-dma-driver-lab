@@ -75,6 +75,8 @@
     "artifact_digest": "sha256:3cd0e118e793934db78f4e5c0286034993299db6b9db6b58eada5298f30f618e"
   },
   "serial_excerpt": [
+    "[  461.892638] # kdc: pass:13 fail:0 skip:0 total:13",
+    "[  493.563528] kdc_init: KDC_GUEST_START",
     "[ 1834.260069] kdc_test:   fault_injection: 22 submit and 402 probe allocation failures, all unwound",
     "[ 1834.270349] kdc_test: PASS fault_injection (1054569 ms)",
     "[ 1837.420892] kdc_test: KDC_HOST device_del kdc1",

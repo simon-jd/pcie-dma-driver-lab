@@ -118,6 +118,32 @@ did not see PCI address `0000:02:00.0` disappear from sysfs within its
 errors and zero final resource counts do not resolve the missed deadline.
 The existing evidence cannot distinguish a late removal from a stalled one.
 
+The [serial control](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50555703472)
+on a different hosted VM passed all 37 cases. The
+[control log](results/checksum/serial-tcg-asan.json) and candidate log
+have matching kernel and guest client SHA-256 hashes. The serial run
+completed orderly removal in 7.24 s. The environments differed before
+the test client started (guest clock 235.26 vs 493.56 s). Fault injection
+took 517.44 vs 1,054.57 s, with 25 vs 22 submit faults and 402 probe
+faults each. These separate runs cannot isolate a model effect.
+
+In this case [workers issue at most 4,000 bytes per request](https://github.com/simon-jd/pcie-dma-driver-lab/blob/a784c3a4a7a4e44ac2f99ccecb6095f6326134dd/tests/kdc_test.c#L2335-L2338).
+Staged and held requests are 100 and 3,000 bytes. The [four-lane loop](qemu/kdc_dma.c#L200)
+requires 4,096 bytes in a single command, so the removal requests cannot
+execute that loop. This leaves possible effects from earlier commands,
+device layout, VM scheduling and driver teardown.
+
+### Single-runner control protocol
+
+The [paired workflow](.github/workflows/tcg-asan-pair.yml) schedules one
+serial-first comparison on one Ubuntu runner. It builds both ASan/UBSan
+QEMU models before testing and reuses one original KASAN kernel and
+client. It checks the kernel, client and initramfs hashes, keeps both raw
+logs and records host elapsed and CPU time. Each model gets one full
+strict-IOMMU suite with the original fail-fast behavior, 3,600-second
+guest timeout and 20-second removal deadline. Either guest failure fails
+the job. Neither result supersedes the independent failure above.
+
 The [manual workflow](.github/workflows/tcg-asan.yml) runs this
 configuration on Ubuntu 24.04. The `serial` control (`ae9d1a7`) and `four`
 candidate (`a784c3a`) freeze the same original guest checks, kernel, build
@@ -137,6 +163,10 @@ errors directly. After a timeout it logs the elapsed time, last positive
 sample and a snapshot of the PCI function and driver paths. A late
 disappearance cannot turn a timeout into a pass. Only the test client
 changed. The model, driver and timed benchmark client are unchanged.
+
+The [stricter client on release QEMU](https://github.com/simon-jd/pcie-dma-driver-lab/actions/runs/50555988216)
+passed 13 KUnit checks and all 37 client cases under TCG with a strict
+IOMMU. That run also passed 42 qtests on each QEMU build.
 
 Run the [host regression](tests/pci_wait_test.c) on Linux with GCC. A
 simulated clock covers both deadline boundaries, a system call that spans

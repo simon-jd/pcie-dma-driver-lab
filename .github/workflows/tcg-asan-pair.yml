@@ -1,0 +1,86 @@
+# One serial-first pair per dispatch. Neither guest is retried.
+name: Paired TCG ASan guests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    # One build stage plus two independent 3600-second guest budgets.
+    timeout-minutes: 145
+    env:
+      SERIAL: ae9d1a71c0eaef1fd9f5c561b16881bd451ad320
+      FOUR: a784c3a4a7a4e44ac2f99ccecb6095f6326134dd
+      QEMU: .cache/build/qemu-asan/qemu-system-x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the same build dependencies and GNU time
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config python3-venv flex bison bc libelf-dev libssl-dev busybox-static time
+
+      - name: Build both QEMU models before either guest starts
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$SERIAL" "$FOUR" -- tests scripts kernel include configs
+          mkdir logs
+          {
+            grep -m1 '^model name' /proc/cpuinfo
+            uname -rm
+            gcc --version | sed -n '1p'
+          } > logs/host.txt
+          for arm in serial four; do
+            rev=$SERIAL
+            if [[ $arm == four ]]; then rev=$FOUR; fi
+            git checkout --detach "$rev"
+            git rev-parse HEAD > "logs/$arm-commit.txt"
+            python3 scripts/build_qemu.py --flavor asan --jobs 4
+            cmp qemu/kdc_dma.c .cache/src/qemu-10.2.1/hw/misc/kdc_dma.c
+            cp "$QEMU" "$RUNNER_TEMP/qemu-$arm"
+            sha256sum qemu/kdc_dma.c "$QEMU" > "logs/$arm-model.sha256"
+          done
+          if cmp -s "$RUNNER_TEMP/qemu-serial" "$RUNNER_TEMP/qemu-four"; then
+            echo 'Expected distinct QEMU models' >&2
+            exit 1
+          fi
+
+      - name: Build the shared KASAN kernel and original client once
+        run: |
+          python3 scripts/fetch_kernel.py
+          python3 scripts/build_kernel.py --variant kasan --jobs 4
+
+      - name: Run serial then four with identical guest checks and deadlines
+        run: |
+          set -euo pipefail
+          failed=0
+          for arm in serial four; do
+            cp "$RUNNER_TEMP/qemu-$arm" "$QEMU"
+            cmp "$RUNNER_TEMP/qemu-$arm" "$QEMU"
+            status=0
+            /usr/bin/time -o "logs/$arm-usage.txt" -f 'wall_s=%e user_s=%U system_s=%S peak_kib=%M' \
+              python3 scripts/run_vm.py --accel tcg --iommu --qemu asan \
+              --kernel kasan --iothreads 0 --out "logs/$arm" || status=$?
+            echo "$arm exit $status" | tee "logs/$arm-status.txt"
+            if [[ $status != 0 ]]; then failed=1; fi
+            sha256sum build/kernel/arch/x86/boot/bzImage build/kdc_test build/initramfs.cpio.gz \
+              > "logs/$arm-guest.sha256" || failed=1
+          done
+          cmp logs/serial-guest.sha256 logs/four-guest.sha256
+          exit "$failed"
+
+      - name: Preserve both sets of logs and hashes
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tcg-asan-pair
+          path: logs/
+          if-no-files-found: error
